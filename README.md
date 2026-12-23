@@ -1,5 +1,8 @@
 # Encelade Agent Example
 
+> [!WARNING]
+> This example is retired and its code no longer works: it calls API endpoints that have been removed. To generate presentations from your own agent, use the [generation API reference](https://www.encelade.ai/docs/api-reference/public-generation).
+
 A working example of generating presentations from an AI agent's output via the **Encelade presentation generation API** (REST), with runnable agents in both **Python** and **TypeScript**. It hands a messy blob of research notes to Encelade and gets back a polished, interactive web deck — the same flow any agent or backend can use to produce slides programmatically.
 
 ## What is Encelade?
