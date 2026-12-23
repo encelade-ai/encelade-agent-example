@@ -6,7 +6,7 @@
     "start": "tsx agent.ts"
   },
   "devDependencies": {
-    "@types/node": "^20.11.0",
+    "@types/node": "^24.13.3",
     "tsx": "^4.7.0",
     "typescript": "^5.4.0"
   }

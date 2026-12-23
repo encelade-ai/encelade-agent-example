@@ -1,5 +1,5 @@
 const BASE_URL = "https://www.encelade.ai/api/public/v1";
-const POLL_INTERVAL_MS = 3_000;
+const POLL_INTERVAL_MS = 15_000;
 const MAX_WAIT_MS = 600_000;
 const REQUEST_TIMEOUT_MS = 60_000;
 
@@ -15,7 +15,7 @@ pivot from "HRIS" framing to "workforce graph" is working - outbound reply rate 
 need to confirm headcount number w/ Ana before Monday
 `;
 
-const OUTLINE_HINTS = [
+const SECTIONS = [
   "Company snapshot and mission",
   "Traction and key metrics",
   "Market opportunity and positioning",
@@ -23,53 +23,30 @@ const OUTLINE_HINTS = [
   "Funding history and the ask",
   "Team and what's next",
 ];
-const SUPPORTING_MATERIAL_TITLE = "NovaTech raw research notes";
 
-const SUCCESS_STATUSES = new Set(["completed", "succeeded"]);
-const FAILURE_STATUSES = new Set(["failed", "canceled", "cancelled"]);
+const FAILURE_STATUSES = new Set(["failed", "canceled"]);
 
 type JsonValue =
-  | null
-  | boolean
-  | number
-  | string
-  | JsonValue[]
-  | { [key: string]: JsonValue };
+  null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 
 type JsonObject = { [key: string]: JsonValue };
 
-type GenerateResponse = {
-  sessionId?: string;
-  status?: string;
-};
-
-type SessionEvent = {
-  type?: string;
-  message?: string;
-};
-
-type SessionResponse = {
-  status?: string;
-  shareLink?: string;
-  link?: string;
-  url?: string;
+type RunCreatedResponse = {
+  runId?: string;
   projectPid?: string;
-  error?: string;
-  message?: string;
-  events?: SessionEvent[];
+  status?: string;
+};
+
+type RunResponse = {
+  status?: string;
+  link?: string;
+  error?: { stage: string; code: string } | null;
 };
 
 function buildPayload(): JsonObject {
   return {
-    topic: "NovaTech investor update",
-    outlineHints: OUTLINE_HINTS,
-    supportingMaterials: [
-      {
-        title: SUPPORTING_MATERIAL_TITLE,
-        notes: MOCK_RESEARCH,
-      },
-    ],
-    verbosity: "balanced",
+    brief: `NovaTech investor update. Cover: ${SECTIONS.join("; ")}.\n\nRaw research notes:\n${MOCK_RESEARCH}`,
+    audience: "Investors",
     pageCount: "auto",
   };
 }
@@ -160,79 +137,27 @@ async function requestJson<T extends JsonObject>(
 }
 
 async function generate(apiKey: string): Promise<string> {
-  const response = await requestJson<GenerateResponse>(
+  const response = await requestJson<RunCreatedResponse>(
     "POST",
-    `${BASE_URL}/projects/generate`,
+    `${BASE_URL}/generation/runs`,
     apiKey,
     buildPayload(),
   );
-  const sessionId = response.sessionId;
-  if (!sessionId) {
-    throw new Error(
-      "POST /projects/generate succeeded but did not return a sessionId.",
-    );
+  const runId = response.runId;
+  if (!runId) {
+    throw new Error("POST /generation/runs succeeded but did not return a runId.");
   }
-  return sessionId;
+  return runId;
 }
 
-async function fetchSession(
-  apiKey: string,
-  sessionId: string,
-): Promise<SessionResponse> {
-  const currentUrl = `${BASE_URL}/sessions/${sessionId}`;
-  const legacyUrl = `${BASE_URL}/projects/generate/session/${sessionId}`;
-
-  try {
-    return await requestJson<SessionResponse>("GET", currentUrl, apiKey);
-  } catch (error) {
-    if (!(error instanceof Error) || !error.message.includes("(404)")) {
-      throw error;
-    }
-    return requestJson<SessionResponse>("GET", legacyUrl, apiKey);
+function describeRunFailure(run: RunResponse): string {
+  if (run.error) {
+    return `Generation ${run.status} at ${run.error.stage}: ${run.error.code}`;
   }
+  return `Generation ${run.status}.`;
 }
 
-function extractFailureMessage(session: SessionResponse): string {
-  for (const key of ["error", "message"] as const) {
-    const value = session[key];
-    if (typeof value === "string" && value.trim()) {
-      return value.trim();
-    }
-  }
-
-  if (Array.isArray(session.events)) {
-    for (const event of [...session.events].reverse()) {
-      for (const key of ["message", "type"] as const) {
-        const value = event[key];
-        if (typeof value === "string" && value.trim()) {
-          return value.trim();
-        }
-      }
-    }
-  }
-
-  return "Generation failed without an error message.";
-}
-
-function extractDeckUrl(session: SessionResponse): string | null {
-  for (const key of ["shareLink", "link", "url"] as const) {
-    const value = session[key];
-    if (typeof value === "string" && value.trim()) {
-      return value.trim();
-    }
-  }
-
-  if (typeof session.projectPid === "string" && session.projectPid.trim()) {
-    return `https://app.encelade.ai/p/${session.projectPid.trim()}`;
-  }
-
-  return null;
-}
-
-async function pollUntilDone(
-  apiKey: string,
-  sessionId: string,
-): Promise<string> {
+async function pollUntilDone(apiKey: string, runId: string): Promise<string> {
   const startTime = Date.now();
 
   while (true) {
@@ -243,24 +168,24 @@ async function pollUntilDone(
 
     await sleep(POLL_INTERVAL_MS);
 
-    const session = await fetchSession(apiKey, sessionId);
+    const run = await requestJson<RunResponse>(
+      "GET",
+      `${BASE_URL}/generation/runs/${runId}`,
+      apiKey,
+    );
     const elapsedNow = Date.now() - startTime;
-    const status = session.status ?? "unknown";
+    const status = run.status ?? "unknown";
     console.log(`  [${formatElapsed(elapsedNow)}] status=${status}`);
 
-    const normalizedStatus = status.toLowerCase();
-    if (SUCCESS_STATUSES.has(normalizedStatus)) {
-      const deckUrl = extractDeckUrl(session);
-      if (!deckUrl) {
-        throw new Error(
-          "Generation completed but no deck link was returned in the session payload.",
-        );
+    if (status === "done") {
+      if (!run.link) {
+        throw new Error("The run is done but returned no link.");
       }
-      return deckUrl;
+      return run.link;
     }
 
-    if (FAILURE_STATUSES.has(normalizedStatus)) {
-      throw new Error(extractFailureMessage(session));
+    if (FAILURE_STATUSES.has(status)) {
+      throw new Error(describeRunFailure(run));
     }
   }
 }
@@ -274,13 +199,13 @@ async function main(): Promise<void> {
   }
 
   console.log("-> Packaging research notes about NovaTech...");
-  console.log("-> Sending to Encelade (POST /projects/generate)...");
+  console.log("-> Sending to Encelade (POST /generation/runs)...");
 
-  const sessionId = await generate(apiKey);
-  console.log(`[ok] Session started: ${sessionId}`);
+  const runId = await generate(apiKey);
+  console.log(`[ok] Run started: ${runId}`);
   console.log("-> Polling for completion (up to 10 min)...");
 
-  const deckUrl = await pollUntilDone(apiKey, sessionId);
+  const deckUrl = await pollUntilDone(apiKey, runId);
   console.log(`[ok] Deck ready: ${deckUrl}`);
 }
 

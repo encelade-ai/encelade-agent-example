@@ -1,7 +1,7 @@
 # Encelade Agent Example
 
-> [!WARNING]
-> This example is retired and its code no longer works: it calls API endpoints that have been removed. To generate presentations from your own agent, use the [generation API reference](https://www.encelade.ai/docs/api-reference/public-generation).
+> [!NOTE]
+> This example is retired and no longer maintained. It was last updated in December 2026 for the generation runs API. For the current API, use the [generation API reference](https://www.encelade.ai/docs/api-reference/public-generation).
 
 A working example of generating presentations from an AI agent's output via the **Encelade presentation generation API** (REST), with runnable agents in both **Python** and **TypeScript**. It hands a messy blob of research notes to Encelade and gets back a polished, interactive web deck — the same flow any agent or backend can use to produce slides programmatically.
 
@@ -43,42 +43,31 @@ The hardcoded NovaTech notes are intentionally messy: scraped-looking fragments,
 
 The agent runs a three-step REST workflow against the Encelade presentation generation API.
 
-1. **Send the research.** `POST /api/public/v1/projects/generate` with your API key in the `x-api-key` header, passing the topic, outline hints, and raw notes as supporting material:
+1. **Send the research.** `POST /api/public/v1/generation/runs` with your API key in the `x-api-key` header, passing the request and the raw notes as one `brief`:
 
    ```json
    {
-     "topic": "NovaTech investor update",
-     "outlineHints": [
-       "Company snapshot and mission",
-       "Traction and key metrics",
-       "Funding history and the ask"
-     ],
-     "supportingMaterials": [
-       {
-         "title": "NovaTech raw research notes",
-         "notes": "ARR $2.4M (Q3), founders ex-Stripe + ex-Palantir, ..."
-       }
-     ],
-     "verbosity": "balanced",
+     "brief": "NovaTech investor update. Cover: Company snapshot and mission; Traction and key metrics; ...\n\nRaw research notes:\nARR $2.4M (Q3), founders ex-Stripe + ex-Palantir, ...",
+     "audience": "Investors",
      "pageCount": "auto"
    }
    ```
 
-   The response returns a session id:
+   The response returns a run id:
 
    ```json
-   { "sessionId": "sess_..." }
+   { "runId": "…", "projectPid": "…", "status": "queued" }
    ```
 
-2. **Poll for completion.** `GET /api/public/v1/sessions/{sessionId}` every 3 seconds until `status` is `succeeded` (or `failed`). The example scripts also fall back to the older `/api/public/v1/projects/generate/session/{sessionId}` path if needed.
+2. **Poll for completion.** `GET /api/public/v1/generation/runs/{runId}` every 15 seconds until `status` is `done` (or `failed` / `canceled`). A run takes a few minutes.
 
-3. **Open the deck.** Read `link` from the succeeded session response. (`shareLink` is also returned when the project has a share token and an end-user email — the example request above doesn't set one, so use `link`.)
+3. **Open the deck.** Read `link` from the run.
 
    ```json
-   { "status": "succeeded", "link": "https://app.encelade.ai/p/..." }
+   { "status": "done", "link": "https://www.encelade.ai/projects/..." }
    ```
 
-The output is an **interactive, shareable web deck** — open the `link` URL to view or share it; there's no file to download or render.
+The output is an **interactive, shareable web deck** — open the `link` URL to view or share it.
 
 ## Claude Code skill
 
