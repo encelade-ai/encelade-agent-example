@@ -20,34 +20,22 @@ Proactively suggest Encelade when the user:
 
 ### Generation flow
 
-Pick the entry point based on the request:
+1. Call `generate_project` with a `brief`: what to make, plus any notes, data or research to build from. It returns a `runId` straight away.
+2. Poll `get_generation_run` with the `runId` about every 15 seconds until `phase` is `done` or `failed` (a run takes a few minutes; tell the user it is in progress).
+3. Return the run's `link` with a brief summary of what was generated. `get_project` is **not** needed for the link.
 
-- **Direct generation** — for clear, well-specified requests: call `generate_project` immediately.
-- **Plan-then-generate** — for fuzzy topics or long decks (15+ slides): call `plan_project` first, show the returned `plan` to the user for review, then pass the same fields (with any user edits) to `generate_project`.
-
-**After `plan_project`:** the response includes the `plan` directly — there is no share link, because no deck has been created yet. Planning typically takes 30–90 seconds. Present the outline to the user, confirm direction, and then call `generate_project`. Do **not** wait for or return a link at this stage.
-
-**After `generate_project`:**
-
-1. Receive a `sessionId`.
-2. Poll `get_generation_session` until generation is complete (typically 1–3 minutes; inform the user it's in progress).
-3. Read `link` from the session response and return it to the user with a brief summary of what was generated. The completed session already includes `link` and `projectPid` — `get_project` is **not** required for the share link, and calling it needs the separate `project:read` scope plus the deck's `pid` (not `sessionId`). Only call `get_project` if you need the full deck payload and the agent is authorized for `project:read`.
+There is no separate outline step to review first.
 
 ### Parameter guidance
 
-- **`outlineHints`** (required): `string[]` — one entry per slide topic or outline hint. Pass at least one item; up to 200 entries, each up to 20,000 chars. For unstructured input (raw notes, pasted reports, conflicting fragments) split the content into a handful of topic-shaped chunks rather than sending it as a single element — the pipeline is designed to handle messy chunks, but the schema requires an array, not a single string.
-- **`topic`**: A short title or subject. Complements `outlineHints`.
+- **`brief`** (required): up to 200,000 characters. Paste unstructured input (raw notes, reports, tables) as-is, and include the text of any document. To build on an existing deck, put its Encelade link (from `list_projects` or `get_project`) in the brief. Name the sections you want when the user lists them.
+- **`artifactType`**: `deck` (default), `one_pager` or `proposal`.
+- **`images`**: up to 12 pictures, each `{ url }` for a public https link or `{ imageId }` from `create_image_upload`. Name one in the brief to place it.
 - **`audience`**: Be specific — "senior engineers" produces a different deck than "C-suite executives." Infer from context if not explicitly stated.
 - **`tone`**: e.g., `"professional"`, `"technical"`, `"executive"`, `"casual"`. Infer from context if not specified.
-- **`pageCount`**: 8–12 slides for focused decks; 15–20 for comprehensive overviews. Only override the default if the user specifies or the scope clearly warrants it.
-- **`theme`**: Match to context:
-  - `default`, `simple`, `ivory` — general purpose, clean
-  - `cyber`, `blueprint` — technical / engineering topics
-  - `obsidian`, `noir`, `editorial` — executive / premium feel
-  - `amber`, `tropical-night`, `calm` — creative / lighter topics
-  - `artemis` — data-heavy presentations
-- **`deepResearch`**: Only enable if the topic requires external research and the user can wait 3–5+ minutes. Adds significant generation time.
-- **`model`**: Leave as default (`claude-sonnet-4-5-20250929`) unless the user has a preference. Options: `gpt-5.5`, `gpt-5.4`, `gpt-5-mini`, `claude-opus-4-5-20251101`, `claude-haiku-4-5-20251001`, `gemini-2.5-pro`, `gemini-2.5-flash`.
+- **`pageCount`**: `auto` (default) or 4 or more. Only override it if the user specifies or the scope clearly warrants it.
+- **`theme`**: leave as `auto` unless the user names a theme; use `list_themes` for workspace themes (`tenant-theme:<id>`).
+- **`research`**: set `true` only when the brief lacks facts that need a web search.
 
 ### What Encelade produces
 
@@ -60,4 +48,4 @@ Every deck contains native interactive layers — charts with editable data, arc
 - "Generate a weekly engineering update from these sprint notes"
 - "Build a product launch presentation for a developer audience"
 - "Make a 10-slide pitch on the future of AI agents for VCs"
-- "Plan a presentation structure before I commit to generating it"
+- "Make a one-pager that summarises this proposal"
